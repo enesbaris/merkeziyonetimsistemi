@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: mysis_db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: mysis_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./docker-data/postgres:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d
+    networks:
+      - mysis_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d mysis_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: mysis_mq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - mysis_network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:alpine
+    container_name: mysis_cache
+    ports:
+      - "6380:6379"
+    networks:
+      - mysis_network
+
+  frontend:
+    build:
+      context: ./apps-frontend
+      dockerfile: Dockerfile
+    container_name: mysis_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://admin:password123@mysis_db:5432/mysis_db
+      - RABBITMQ_URL=amqp://mysis_mq:5672
+      - REDIS_URL=redis://mysis_cache:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - mysis_network
+
+  ai-worker:
+    build:
+      context: ./apps-ai-service
+      dockerfile: Dockerfile
+    container_name: mysis_ai_worker
+    environment:
+      - RABBITMQ_HOST=mysis_mq
+      - DB_HOST=mysis_db
+      - DB_USER=admin
+      - DB_PASS=password123
+      - DB_NAME=mysis_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - mysis_network
+
+networks:
+  mysis_network:
+    driver: bridge

@@ -1,0 +1,5 @@
+pandas
+python-docx
+pika
+psycopg2-binary
+openpyxl
